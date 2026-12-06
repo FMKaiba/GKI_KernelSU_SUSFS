@@ -302,7 +302,7 @@ jobs:
           sublevel: ${{ steps.extract.outputs.sublevel }}
 
       - name: Apply Fixes
-			  run: bash "$GITHUB_WORKSPACE/scripts/susfs_fixes/apply.sh"
+        run: bash "$GITHUB_WORKSPACE/scripts/susfs_fixes/apply.sh"
       - name: DroidSpaces-OSS Patches
         if: contains(inputs.feature_set, 'DS') || inputs.feature_set == 'All'
         uses: ./.github/actions/droidspaces
