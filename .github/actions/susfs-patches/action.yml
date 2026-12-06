@@ -156,7 +156,7 @@ runs:
 
     # Android 16 6.12 fake patches stay fully disabled - all are -ge (context removal)
     - name: Apply Android 16 6.12 Fake Patches
-     shell: bash
+      shell: bash
       if: inputs.version == 'android16-6.12'
       working-directory: ${{ github.workspace }}/kernel/common
       run: |
