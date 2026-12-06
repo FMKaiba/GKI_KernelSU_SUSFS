@@ -155,31 +155,36 @@ runs:
         fi
 
     # Android 16 6.12 fake patches stay fully disabled - all are -ge (context removal)
-    # - name: Apply Android 16 6.12 Fake Patches
-    #   shell: bash
-    #   if: inputs.version == 'android16-6.12'
-    #   working-directory: ${{ github.workspace }}/kernel/common
-    #   run: |
-    #     echo "Applying 6.12 SUSFS fixes"
-    #     if [ "${{ inputs.sublevel }}" -ge "58" ]; then
-    #       echo "Applying exec.c Android 16 6.12 Fake Patch"
-    #       sed -i '/^#include <linux\/dma-buf.h>$/d' fs/exec.c
-    #     fi
-    #     if [ "${{ inputs.sublevel }}" -ge "69" ]; then
-    #       echo "Applying task_mmu.c Android 16 6.12 Fake Patch"
-    #       sed -i 's/vma_data_pages/vma_pages/g' fs/proc/task_mmu.c
-    #     fi
-    #     # Sublevel 92 (2026-09) and lts refactored show_smaps_rollup to use
-    #     # proc_maps_locking_ctx / proc_get_vma() / smap_gather_stats_range(),
-    #     # replacing the do { ... } for_each_vma loop the SUSFS patch is written
-    #     # against - including the "Case 4" partial-range block, whose work moved
-    #     # into smap_gather_stats_range(). Reshape it back so those two patch
-    #     # hunks apply. susfs-revert-patches restores the 92 form immediately
-    #     # after the patch, before anything is compiled.
-    #     if [ "${{ inputs.sublevel }}" -ge "92" ]; then
-    #       echo "Applying task_mmu.c show_smaps_rollup reshape for 6.12 sublevel 92+"
-    #       python3 "${{ github.workspace }}/.github/scripts/susfs_fake_612.py" fs/proc/task_mmu.c apply
-    #     fi
+    - name: Apply Android 16 6.12 Fake Patches
+     shell: bash
+      if: inputs.version == 'android16-6.12'
+      working-directory: ${{ github.workspace }}/kernel/common
+      run: |
+        echo "Applying 6.12 SUSFS fixes"
+        perl -0777 -i -pe '
+          my $file = "scripts/kallsyms.c";
+          my @sections = split /(?=^diff --git )/m;
+          my $original = $_;
+          for my $section (@sections) {
+            next unless $section =~ m{\Adiff --git a/\Q$file\E b/\Q$file\E\n};
+            $section =~ s/^\+\t\tfor \(p = ksu_susfs_prefixes; \*p; p\+\+\)\n/+\t\tfor (const char * const *p = ksu_susfs_prefixes; *p; p++)\n/gm;
+            next;
+            my @hunks = split /(?=^@@ )/m, $section;
+            for my $hunk (@hunks) {
+              next unless $hunk =~ /\A@@ /;
+              my $delta = 0;
+              if ($hunk =~ s/^ \t\t\t\{"lto-clang",       no_argument, &lto_clang,       1\},\n//m) {
+                $delta = -1;
+              } elsif ($hunk =~ /^\+static int ksu_susfs_symbol_hide;/m) {
+                $hunk =~ s/ \[--lto-clang\]//g;
+              }
+              $hunk =~ s/\A(@@ -\d+,)(\d+)( \+\d+,)(\d+)( @@)/$1.($2+$delta).$3.($4+$delta).$5/e if $delta;
+            }
+            $section = join "", @hunks;
+          }
+          $_ = join "", @sections;
+          print STDERR "已适配 SUSFS 的 stat 或 kallsyms 补丁上下文\n" if $_ ne $original;
+        ' "50_add_susfs_in_gki-${{ inputs.version }}.patch"
 
     - name: Restore patch include context
       # Google keeps dropping `#include <trace/hooks/*.h>` lines from the GKI
